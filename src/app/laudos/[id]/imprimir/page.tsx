@@ -13,27 +13,48 @@ export default function LaudoImprimirPage({ params }: { params: Promise<{ id: st
   const { state } = useStore();
 
   const inspection = state.inspections.find((i) => i.id === id);
-  const laudo = state.laudos.find((l) => l.inspection_id === id);
   const client = state.clients.find((c) => c.id === inspection?.client_id);
   const inspector = state.inspectors.find((i) => i.id === inspection?.inspector_id);
+
   const [photos, setPhotos] = useState(state.photos.filter((p) => p.inspection_id === id));
+  const [laudo, setLaudo] = useState(state.laudos.find((l) => l.inspection_id === id));
+  const [loading, setLoading] = useState(true);
+
   const bootstrapped = useRef(false);
   useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
-    import('@/lib/supabase').then(({ supabase }) =>
-      supabase.from('photos').select('*').eq('inspection_id', id).order('created_at', { ascending: true })
-        .then(({ data }) => {
-          if (data) setPhotos(data.map((r) => ({ ...r, dataUrl: r.data_url as string }) as import('@/types').Photo));
-        })
-    );
+    import('@/lib/supabase').then(({ supabase }) => {
+      Promise.all([
+        supabase.from('photos').select('*').eq('inspection_id', id).order('created_at', { ascending: true }),
+        supabase.from('laudos').select('*').eq('inspection_id', id).single(),
+      ]).then(([photosRes, laudoRes]) => {
+        if (photosRes.data) {
+          setPhotos(photosRes.data.map((r) => ({ ...r, dataUrl: r.data_url as string }) as import('@/types').Photo));
+        }
+        if (laudoRes.data) {
+          setLaudo(laudoRes.data as import('@/types').Laudo);
+        }
+        setLoading(false);
+      });
+    });
   }, [id]);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-gray-400 text-sm">Carregando laudo...</p>
+      </div>
+    );
+  }
 
   if (!inspection || !laudo) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
           <p className="text-gray-500 mb-4">Laudo não encontrado.</p>
+          <Link href={`/laudos/${id}`} className="text-blue-600 hover:underline">Criar Laudo</Link>
+          {' · '}
           <Link href="/laudos" className="text-blue-600 hover:underline">Voltar</Link>
         </div>
       </div>
@@ -124,6 +145,7 @@ export default function LaudoImprimirPage({ params }: { params: Promise<{ id: st
 
             <table className="w-full text-sm mb-6">
               <tbody className="divide-y divide-gray-100">
+                <TableRow label="Data da Vistoria" value={formatDateTime(inspection.available_datetime)} highlight />
                 <TableRow label="Tipo de Imóvel" value={INSPECTION_TYPE_LABELS[inspection.type]} />
                 <TableRow label="Tipo de Vistoria" value={inspection.laudo_type === 'saida' ? 'Saída' : 'Entrada'} />
                 <TableRow label="Acompanhada" value={inspection.accompanied ? 'Sim' : 'Não'} />
@@ -299,11 +321,11 @@ function SectionTitle({ number, title }: { number: string; title: string }) {
   );
 }
 
-function TableRow({ label, value }: { label: string; value: string }) {
+function TableRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
-    <tr>
-      <td className="py-2 pr-4 text-gray-500 font-medium w-40">{label}</td>
-      <td className="py-2 text-gray-800">{value}</td>
+    <tr className={highlight ? 'bg-blue-50' : ''}>
+      <td className={`py-2 pr-4 font-medium w-40 ${highlight ? 'text-blue-700' : 'text-gray-500'}`}>{label}</td>
+      <td className={`py-2 ${highlight ? 'text-blue-900 font-semibold' : 'text-gray-800'}`}>{value}</td>
     </tr>
   );
 }
